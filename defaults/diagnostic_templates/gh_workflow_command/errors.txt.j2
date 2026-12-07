@@ -1,18 +1,44 @@
+{%- macro escape(value, property=false) -%}
+{%- set value = value | replace('%', '%25') | replace('\r', '%0D') | replace('\n', '%0A') -%}
+{{- value | replace(':', '%3A') | replace(',', '%2C') if property else value -}}
+{%- endmacro -%}
+
+{%- macro annotation(item, file='', title='', message=none) -%}
+{%- set severity = item.diagnostic.severity | default('Error', true) -%}
+{%- set level = 'warning' if severity == 'Warning' else 'notice' if severity == 'Advice' else 'error' -%}
+::{{ level }}{% if file %} file={{ escape(file, true) }}{% if title %},title={{ escape(title, true) }}{% endif %}{% elif title %} title={{ escape(title, true) }}{% endif %}::{{ escape(item.diagnostic.message if message is none else message) }}
+{%- endmacro -%}
+
+{%- macro diagnostic_file(error) -%}
+{%- set source = error.FailToResolveDefinition | default(error) -%}
+{%- for kind, field in {
+    'MissingManifestFileFormat': 'path',
+    'MissingRequirementLevelWarning': 'path_or_url',
+    'InvalidAttributeWarning': 'path_or_url',
+    'UnstableFileFormat': 'provenance'
+}.items() -%}
+{%- if source[kind] is defined -%}
+{{- source[kind][field] | default('') -}}
+{%- break -%}
+{%- endif -%}
+{%- endfor -%}
+{%- endmacro -%}
+
 {%- set policy_violations = ctx | selectattr("error.type", "equalto", "policy_violation") | list %}
 {%- set other_diagnostics = ctx | rejectattr("error.type", "equalto", "policy_violation") | list %}
 
 {%- if policy_violations %}
 ::group::Policy violation report
 {%- for item in policy_violations %}
-::error file={{ item.error.provenance }}, title={{ item.error.violation.id }}::message={{ item.error.violation.message }}
+{{ annotation(item, item.error.provenance | default(''), item.error.violation.id, item.error.violation.message) }}
 {%- endfor %}
 ::endgroup::
 {% endif %}
 
 {%- if other_diagnostics %}
 ::group::Diagnostic report
-{% for item in policy_violations %}
-{{ item.diagnostic.ansi_message }}
-{% endfor %}
+{%- for item in other_diagnostics %}
+{{ annotation(item, diagnostic_file(item.error), item.diagnostic.code | default('')) }}
+{%- endfor %}
 ::endgroup::
 {% endif %}
