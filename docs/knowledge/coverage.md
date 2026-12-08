@@ -7,7 +7,7 @@ locally before you push, instead of waiting for the Codecov comment.
 ## What CI measures
 
 ```sh
-cargo tarpaulin --engine llvm --workspace --output-dir coverage --out lcov --ignore-tests \
+cargo tarpaulin --timeout 300 --engine llvm --workspace --output-dir coverage --out lcov --ignore-tests \
   -e xtask -e weaver_macros -e weaver_test_support \
   --exclude-files 'crates/weaver_forge/codegen_examples/expected_codegen/*' 'crates/weaver_live_check/tests/*'
 ```
