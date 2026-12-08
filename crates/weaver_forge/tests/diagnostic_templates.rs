@@ -2,6 +2,9 @@
 
 //! Regression tests for the built-in GitHub diagnostic template.
 
+use std::fs;
+use std::path::PathBuf;
+
 use include_dir::{include_dir, Dir};
 use serde_json::{json, Value};
 use weaver_forge::config::Params;
@@ -10,11 +13,15 @@ use weaver_forge::{OutputProcessor, OutputTarget};
 static TEMPLATES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../defaults/diagnostic_templates");
 
 fn render(diagnostics: Value) -> String {
+    render_with_template_path(diagnostics, None)
+}
+
+fn render_with_template_path(diagnostics: Value, templates_path: Option<PathBuf>) -> String {
     let processor = OutputProcessor::new(
         "gh_workflow_command",
         "errors",
         Some(&TEMPLATES),
-        None,
+        templates_path,
         OutputTarget::Stdout,
         Params::default(),
     )
@@ -22,6 +29,24 @@ fn render(diagnostics: Value) -> String {
     processor
         .generate_to_string(&diagnostics)
         .expect("GitHub diagnostics should render")
+}
+
+fn render_with_line_endings(diagnostics: Value, line_ending: &str) -> String {
+    let templates_dir =
+        tempfile::tempdir().expect("temporary template directory should be created");
+    let target_dir = templates_dir.path().join("gh_workflow_command");
+    fs::create_dir_all(&target_dir).expect("GitHub template directory should be created");
+    for name in ["weaver.yaml", "errors.txt.j2"] {
+        let contents = TEMPLATES
+            .get_file(format!("gh_workflow_command/{name}"))
+            .expect("built-in GitHub template file should exist")
+            .contents_utf8()
+            .expect("GitHub template should be UTF-8")
+            .replace("\r\n", "\n")
+            .replace('\n', line_ending);
+        fs::write(target_dir.join(name), contents).expect("template should be written");
+    }
+    render_with_template_path(diagnostics, Some(templates_dir.path().to_path_buf()))
 }
 
 fn diagnostic(message: &str, severity: Option<&str>) -> Value {
@@ -110,28 +135,35 @@ fn workflow_command_data_and_properties_are_escaped() {
     });
     let mut warning = diagnostic("Warning%\n::error::untrusted text", Some("Warning"));
     warning["diagnostic"]["code"] = json!("code,with:punctuation%\r\n");
-    let output = render(json!([policy, warning]));
-    assert!(output.contains("file=path%2Cwith%3Apunctuation%25%0D%0A%3A%3Aerror%3A%3Ainjection"));
-    assert!(output
-        .contains("title=id%2Cwith%3Apunctuation%25%0D%0A::100%25%0D%0A::warning::untrusted text"));
-    assert!(output.contains(
-        "::warning title=code%2Cwith%3Apunctuation%25%0D%0A::Warning%25%0A::error::untrusted text"
-    ));
-    assert!(!output.contains('\r'));
-    assert_eq!(
-        output
-            .lines()
-            .filter(|line| line.starts_with("::error "))
-            .count(),
-        1
-    );
-    assert_eq!(
-        output
-            .lines()
-            .filter(|line| line.starts_with("::warning "))
-            .count(),
-        1
-    );
+    let diagnostics = json!([policy, warning]);
+    for line_ending in ["\n", "\r\n"] {
+        let output = render_with_line_endings(diagnostics.clone(), line_ending);
+        assert!(
+            output.contains("file=path%2Cwith%3Apunctuation%25%0D%0A%3A%3Aerror%3A%3Ainjection")
+        );
+        assert!(output.contains(
+            "title=id%2Cwith%3Apunctuation%25%0D%0A::100%25%0D%0A::warning::untrusted text"
+        ));
+        assert!(output.contains(
+            "::warning title=code%2Cwith%3Apunctuation%25%0D%0A::Warning%25%0A::error::untrusted text"
+        ));
+        // Template CRLFs are valid; diagnostic CR/LF must still match the escapes above.
+        assert!(!output.replace("\r\n", "\n").contains('\r'));
+        assert_eq!(
+            output
+                .lines()
+                .filter(|line| line.starts_with("::error "))
+                .count(),
+            1
+        );
+        assert_eq!(
+            output
+                .lines()
+                .filter(|line| line.starts_with("::warning "))
+                .count(),
+            1
+        );
+    }
 }
 
 #[test]
