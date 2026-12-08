@@ -2003,7 +2003,7 @@ mod tests {
         install_test_crypto_provider();
         // A well-formed SHA that does not exist in the repo must fail gracefully
         // (a `GitError`, not a panic) when `checkout_sha` cannot resolve it.
-        let url = "https://github.com/open-telemetry/semantic-conventions.git".to_owned();
+        let url = "https://github.com/apeirora/semantic-conventions.git".to_owned();
         let registry_path = VirtualDirectoryPath::GitRepo {
             url: url.clone(),
             sub_folder: Some("model".to_owned()),
